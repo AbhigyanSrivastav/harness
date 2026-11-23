@@ -3,25 +3,52 @@ import json
 import os
 from harness.skills import read_skill
 from harness.todos import write_todo_list
-def execute_bash(command: str) -> str:
-    """ Run a bash command and return stderr/stdout """
-    try: 
+from harness.sandbox import wrap_cmd
+
+from pathlib import Path
+from harness.sandbox import PROJECT
+
+
+def _safe_path(file_path: str) -> Path:
+    """Ensure a file path stays inside the project folder and never touches .git."""
+    # Expand '~' and resolve '..' or symlinks to get the true physical path
+    target = Path(file_path).expanduser().resolve()
+
+    # Block any path that points outside the project directory
+    if not target.is_relative_to(PROJECT):
+        raise PermissionError(f"Access denied: {target} is outside {PROJECT}")
+
+    # Block any edits inside .git so commit history and hooks stay protected
+    if target.is_relative_to(PROJECT / ".git"):
+        raise PermissionError("Access denied: modifying .git is not allowed")
+
+    return target
+
+def execute_bash(command: str, timeout: int = 30) -> str:
+    """Execute a bash command inside the macOS Seatbelt sandbox."""
+    try:
         result = subprocess.run(
-            command, 
-            shell=True,
+            wrap_cmd(command),
+            shell=False,
             capture_output=True,
             text=True,
-            timeout=30
-            )
-        output = (result.stderr + result.stdout).strip()
-        return output if output else "[NO OUTPUT]"
+            timeout=timeout,
+        )
+        output = (result.stdout or "") + (result.stderr or "")
+        if result.returncode != 0:
+            return f"[Exit Code {result.returncode}]\n{output.strip()}"
+        return output.strip() or "[No Output]"
+    except subprocess.TimeoutExpired:
+        return f"Error: Command timed out after {timeout}s"
     except Exception as e:
         return f"Error: {e}"
 
-def read_file(file_path: str) ->str:
+def read_file(file_path: str) -> str:
     """Read a file and return its contents. If the file is empty, return '[Empty File]'"""
     try:
-        with open(file_path, 'r') as file:
+        # Validate and resolve the path before opening
+        safe_path = _safe_path(file_path)
+        with open(safe_path, "r", encoding="utf-8") as file:
             content = file.read()
         return content if content else "[Empty File]"
     except Exception as e:
@@ -29,8 +56,15 @@ def read_file(file_path: str) ->str:
 
 def write_file(file_path: str, content: str) -> str:
     try:
-        os.makedirs(os.path.dirname(os.path.abspath(file_path)), exist_ok=True)
-        with open(file_path, "w", encoding="utf-8") as f:
+        # Validate and resolve the path before creating folders or writing
+        safe_path = _safe_path(file_path)
+
+        # safe_path.parent: the folder containing the file (e.g., 'src/utils' for 'src/utils/helper.py')
+        # parents=True: create any missing parent folders along the path (like `mkdir -p`)
+        # exist_ok=True: don't raise an error if those folders already exist
+        safe_path.parent.mkdir(parents=True, exist_ok=True)
+
+        with open(safe_path, "w", encoding="utf-8") as f:
             f.write(content)
         return f"Successfully wrote to {file_path}"
     except Exception as e:
@@ -39,7 +73,9 @@ def write_file(file_path: str, content: str) -> str:
 def str_replace(old_str: str, new_str: str, file_path: str, allow_multi_edits: bool = False) -> str:
     """Replace occurrences of old_str with new_str in the specified file. If no edits are made, return [No Edits Made]"""
     try:
-        with open(file_path, "r", encoding="utf-8") as f:
+        # Validate and resolve the path before reading or editing
+        safe_path = _safe_path(file_path)
+        with open(safe_path, "r", encoding="utf-8") as f:
             content = f.read()
 
         occurrences = content.count(old_str)
@@ -56,14 +92,14 @@ def str_replace(old_str: str, new_str: str, file_path: str, allow_multi_edits: b
         replace_count = -1 if allow_multi_edits else 1
         updated_content = content.replace(old_str, new_str, replace_count)
 
-        with open(file_path, "w", encoding="utf-8") as f:
+        with open(safe_path, "w", encoding="utf-8") as f:
             f.write(updated_content)
 
         return f"[Successful]: Replaced {occurrences if allow_multi_edits else 1} occurrence(s) in {file_path}"
 
     except Exception as e:
         return f"Error editing {file_path}: {e}"
-
+    
 TOOL_SCHEMAS=[
     {
         "type" : "function",
