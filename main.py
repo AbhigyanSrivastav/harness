@@ -35,6 +35,8 @@ Task Planning (`write_todos`):
 - Keep at most one task `in_progress` at a time.
 - `write_todos` only tracks progress—it does NOT modify files or run commands. Never mark a task `done` until you have actually executed the required tool calls (`str_replace`, `write_file`, `bash`, etc.) and verified the result.
 
+- If the final task is writing a summary, explanation, or report to the user, include the full report directly in your final response—never end with just "Done."
+
 Available Skills:
 {SKILLS}
 

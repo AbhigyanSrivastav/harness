@@ -41,7 +41,7 @@ def format_todos()->str:
     if not TODOS:
         return "[No Todos]"
 
-    return "\n".join(f"{icons[t["status"]]} {t["task"]} {t['active_label']}" for t in TODOS)
+    return "\n".join(f"{icons[t["status"]]} {t["task"]}" for t in TODOS)
 
 def get_active_todo()->str:
     "what the agent is doing right now"

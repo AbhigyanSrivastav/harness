@@ -1,5 +1,6 @@
 import subprocess
 import json
+import os
 from harness.skills import read_skill
 from harness.todos import write_todo_list
 def execute_bash(command: str) -> str:
@@ -28,6 +29,7 @@ def read_file(file_path: str) ->str:
 
 def write_file(file_path: str, content: str) -> str:
     try:
+        os.makedirs(os.path.dirname(os.path.abspath(file_path)), exist_ok=True)
         with open(file_path, "w", encoding="utf-8") as f:
             f.write(content)
         return f"Successfully wrote to {file_path}"
@@ -40,13 +42,13 @@ def str_replace(old_str: str, new_str: str, file_path: str, allow_multi_edits: b
         with open(file_path, "r", encoding="utf-8") as f:
             content = f.read()
 
-        count = content.count(old_str)
-        if count == 0:
+        occurrences = content.count(old_str)
+        if occurrences == 0:
             return f"[No Edits Made]: No matching string was found in {file_path}"
 
-        if count > 1 and not allow_multi_edits:
+        if occurrences > 1 and not allow_multi_edits:
             return (
-                f"[Conflict]: Given string matches {count} times in {file_path}. "
+                f"[Conflict]: Given string matches {occurrences} times in {file_path}. "
                 "Add surrounding context lines to make the target unique, "
                 "or set allow_multi_edits to true."
             )
@@ -57,7 +59,7 @@ def str_replace(old_str: str, new_str: str, file_path: str, allow_multi_edits: b
         with open(file_path, "w", encoding="utf-8") as f:
             f.write(updated_content)
 
-        return f"[Successful]: Replaced {count if allow_multi_edits else 1} occurrence(s) in {file_path}"
+        return f"[Successful]: Replaced {occurrences if allow_multi_edits else 1} occurrence(s) in {file_path}"
 
     except Exception as e:
         return f"Error editing {file_path}: {e}"
@@ -118,7 +120,7 @@ TOOL_SCHEMAS=[
                 "properties":{
                     "file_path":{
                         "type":"string",
-                        "descirption":"The path of the file to write."
+                        "description":"The path of the file to write."
                     },
                     "content":{
                         "type":"string",
@@ -139,7 +141,7 @@ TOOL_SCHEMAS=[
                 "properties":{
                     "old_str":{
                         "type":"string",
-                        "descirption":"The old string which is to be replaced."
+                        "description":"The old string which is to be replaced."
                     },
                     "new_str":{
                         "type":"string",
@@ -147,7 +149,7 @@ TOOL_SCHEMAS=[
                     },
                     "file_path":{
                         "type":"string",
-                        "descirption":"The path of the file to edit."
+                        "description":"The path of the file to edit."
                     },
                     "allow_multi_edits":{
                         "type":"boolean",
@@ -213,7 +215,18 @@ def execute_tools(tool_name, tool_args):
     if tool_name not in TOOL_MAP:
         return f"No such tool found: {tool_name}"
 
-    args = json.loads(tool_args)
-    tool = TOOL_MAP[tool_name]
+    try:
+        args = json.loads(tool_args)
+    except json.JSONDecodeError as e:
+        return f"Invalid JSON arguments: {e}"
 
-    return tool(**args)
+    if not isinstance(args, dict):
+        return "Error: Tool arguments must be a JSON object."
+
+    tool = TOOL_MAP[tool_name]
+    try:
+        return tool(**args)
+    except TypeError as e:
+        return f"Error calling {tool_name} (invalid arguments): {e}"
+    except Exception as e:
+        return f"Error executing {tool_name}: {e}"
