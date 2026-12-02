@@ -5,6 +5,8 @@ from harness.tools import TOOL_SCHEMAS, TOOL_MAP, execute_tools
 from harness.skills import SKILLS
 from harness.context import final_context
 from harness.todos import get_active_todo
+from harness.history import cap_output, trim_history, compact_if_needed
+
 # Load variables from .env file into os.environ
 load_dotenv()
 
@@ -29,6 +31,11 @@ Environment:
 - Working Directory: {current_dir}
 
 Always operate relative to this directory. Use provided tools when you need to inspect or modify the project.
+
+Codebase Exploration (`task`):
+- Use `task` to delegate multi-file searches, behavior tracing, or codebase surveys to a read-only subagent so raw search outputs stay out of your main context window.
+- Write self-contained task descriptions (what to find, where to look, what to report)—the subagent cannot see your conversation history and cannot edit files.
+- Do all file edits (`str_replace`, `write_file`) yourself after reviewing the subagent's findings.
 
 Task Planning (`write_todos`):
 - For multi-step tasks, call `write_todos` to break down the work into sequential steps before editing files.
@@ -60,10 +67,12 @@ while True: #Outer loop keeps the chat going
 
     while True:#Inner loop keep the chat going when there are tool calls
         reminder_context = [
-    {
-        "role": "system", "content" : final_context()
-    }
+        {
+            "role": "system", "content" : final_context()
+        }
         ]
+
+        messages = compact_if_needed(messages, client, model_name)
         reponse = client.chat.completions.create(
             model=model_name,
             messages=messages + reminder_context,
@@ -72,10 +81,29 @@ while True: #Outer loop keeps the chat going
         )
 
         model_msg = reponse.choices[0].message
-        messages.append(model_msg.model_dump())
+        # directly appending the model dump break openai strcit schema for some model providers like groq
+        assistant_msg = {
+            "role": "assistant",
+            "content": model_msg.content or "",
+        }
+        if model_msg.tool_calls:
+            assistant_msg["tool_calls"] = [
+                {
+                    "id": call.id,
+                    "type": "function",
+                    "function": {
+                        "name": call.function.name,
+                        "arguments": call.function.arguments,
+                    },
+                }
+                for call in model_msg.tool_calls
+            ]
+
+        messages.append(assistant_msg)
 
         if not model_msg.tool_calls:
             print(model_msg.content)
+            trim_history(messages)
             break
 
         else:
@@ -90,18 +118,19 @@ while True: #Outer loop keeps the chat going
 
                 print(f"[Executing] {name} with {args}")
                 tool_response = execute_tools(name, args)
+                result = cap_output(tool_response)
 
                 # Display todo list when write_todos is called
                 if name == "write_todos":
                     print("\n📋 Todo List Updated:")
-                    print(tool_response)
+                    print(result)
                     print()
 
                 messages.append({
                     "role":"tool",
                     "tool_call_id":tool_call.id,
                     "name": name,
-                    "content": tool_response
+                    "content": result
                 })
 
 

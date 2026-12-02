@@ -4,7 +4,7 @@ import os
 from harness.skills import read_skill
 from harness.todos import write_todo_list
 from harness.sandbox import wrap_cmd
-
+from harness.subagent import run_subagent
 from pathlib import Path
 from harness.sandbox import PROJECT
 
@@ -234,6 +234,27 @@ TOOL_SCHEMAS=[
                 "required" : ["todos"]
             },
         },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "task",
+            "description": (
+                "ALWAYS use this tool first when you need to inspect multiple files, survey a directory, "
+                "or trace how features connect across the codebase. Spawns a read-only subagent with its own "
+                "context window and returns a concise summary so your main context stays clean."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "description": {
+                        "type": "string",
+                        "description": "Self-contained instructions: what to find, where to look, and what to report.",
+                    }
+                },
+                "required": ["description"],
+            },
+        },
     }
 ]
 
@@ -244,6 +265,7 @@ TOOL_MAP={
     "write_file": write_file,
     "str_replace" : str_replace,
     "write_todos": write_todo_list,
+    "task": run_subagent,
 }
 
 
